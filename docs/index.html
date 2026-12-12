@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perp Carry Migrator — Jupiter vs Phoenix, in $/day</title>
+<meta name="description" content="Compare the daily carry cost of a Solana perp position on Jupiter Perps vs Phoenix and see if moving venues pays for itself.">
+<style>
+  :root {
+    --bg: #0b0e13; --panel: #12161f; --panel2: #171c28; --line: #232a3a;
+    --text: #e8ecf3; --muted: #8b94a7; --accent: #4ade80; --accent2: #38bdf8;
+    --warn: #fbbf24; --bad: #f87171; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 28px 18px 48px; }
+  header h1 { font-size: 1.7rem; margin: 0 0 6px; letter-spacing: -0.02em; }
+  header p { color: var(--muted); margin: 0 0 4px; max-width: 46rem; }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent); margin-right: 6px; vertical-align: 1px; }
+  .status { color: var(--muted); font-size: 0.85rem; margin-top: 10px; }
+  .status .stale { color: var(--warn); }
+  .banner { display: none; border: 1px solid var(--warn); color: var(--warn);
+    border-radius: var(--radius); padding: 10px 14px; margin: 16px 0 0; font-size: 0.9rem; }
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 18px; margin-top: 22px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 20px; }
+  .panel h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--muted); margin: 0 0 16px; }
+  label { display: block; font-size: 0.85rem; color: var(--muted); margin: 14px 0 6px; }
+  label:first-of-type { margin-top: 0; }
+  select, input[type="number"] {
+    width: 100%; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: 1rem;
+  }
+  .seg { display: flex; background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 9px; overflow: hidden; }
+  .seg button { flex: 1; background: none; border: 0; color: var(--muted);
+    padding: 10px 4px; font-size: 0.95rem; cursor: pointer; }
+  .seg button.active { background: #24304a; color: var(--text); font-weight: 600; }
+  .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+  .verdict { text-align: center; padding: 26px 20px; }
+  .verdict .word { font-size: 3rem; font-weight: 800; letter-spacing: 0.04em; line-height: 1; }
+  .verdict .word.move { color: var(--accent); }
+  .verdict .word.stay { color: var(--accent2); }
+  .verdict .why { color: var(--muted); margin-top: 10px; }
+  .verdict .why strong { color: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  th, td { padding: 9px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; color: var(--muted); font-weight: 400; }
+  tr:last-child td { border-bottom: 0; }
+  td .sub { display: block; font-size: 0.78rem; color: var(--muted); }
+  .pos { color: var(--accent); } .neg { color: var(--bad); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; }
+  @media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
+  .kv { display: flex; justify-content: space-between; padding: 7px 0;
+    border-bottom: 1px solid var(--line); font-size: 0.93rem; }
+  .kv:last-child { border-bottom: 0; }
+  .kv span:first-child { color: var(--muted); }
+  footer { color: var(--muted); font-size: 0.83rem; margin-top: 28px; }
+  footer a { color: var(--accent2); }
+  .err { color: var(--bad); font-size: 0.9rem; }
+  svg.spark { width: 100%; height: 44px; display: block; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Perp Carry Migrator</h1>
+    <p>Jupiter Perps charges an hourly <strong>borrow rate</strong>. Phoenix charges hourly
+       <strong>funding</strong>. Neither shows you the other's price. This puts both in the
+       same unit — <strong>$/day for your position</strong> — and tells you whether moving
+       venues pays for itself after fees.</p>
+    <div class="status"><span class="live-dot"></span><span id="status">Loading live rates…</span></div>
+    <div class="banner" id="banner"></div>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-label="Your position">
+      <h2>Your position</h2>
+
+      <label for="asset">Asset</label>
+      <select id="asset">
+        <option value="SOL" selected>SOL</option>
+        <option value="BTC">BTC</option>
+        <option value="ETH">ETH</option>
+      </select>
+
+      <label>Side</label>
+      <div class="seg" id="side">
+        <button type="button" data-value="long" class="active">Long</button>
+        <button type="button" data-value="short">Short</button>
+      </div>
+
+      <label for="size">Position size (USD)</label>
+      <input type="number" id="size" value="10000" min="1" step="100">
+      <div class="hint" id="sizeHint"></div>
+
+      <label>Currently on</label>
+      <div class="seg" id="venue">
+        <button type="button" data-value="jupiter" class="active">Jupiter Perps</button>
+        <button type="button" data-value="phoenix">Phoenix</button>
+      </div>
+
+      <label for="horizon">How long will you hold it? (days)</label>
+      <input type="number" id="horizon" value="30" min="1" step="1">
+
+      <label for="impact">Price-impact allowance (bps of size)</label>
+      <input type="number" id="impact" value="2" min="0" step="0.5">
+      <div class="hint">Slippage estimate for closing + reopening, shown separately from fees.</div>
+
+      <label>Phoenix funding basis</label>
+      <div class="seg" id="fundingBasis">
+        <button type="button" data-value="latest" class="active">Latest hour</button>
+        <button type="button" data-value="avg24h">24h average</button>
+      </div>
+      <div class="hint">Funding moves hour to hour; the 24h average is the steadier estimate.</div>
+    </section>
+
+    <div>
+      <section class="panel verdict" aria-label="Verdict">
+        <div class="word" id="verdictWord">…</div>
+        <div class="why" id="verdictWhy">Fetching live Jupiter borrow and Phoenix funding…</div>
+      </section>
+
+      <section class="panel" style="margin-top:18px" aria-label="Comparison">
+        <h2 id="compareTitle">Carry comparison</h2>
+        <div id="compareBody"><p class="hint">Loading…</p></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="cols">
+    <section class="panel" aria-label="Live rates">
+      <h2>Live rates behind this</h2>
+      <div id="ratesBody"><p class="hint">Loading…</p></div>
+    </section>
+    <section class="panel" aria-label="Market context">
+      <h2>Market context · CoinGecko</h2>
+      <div id="contextBody"><p class="hint">Loading…</p></div>
+    </section>
+  </div>
+
+  <footer>
+    <p>Read-only. No transactions, no wallet signing. Jupiter long borrow is derived on-chain
+       from the custody accounts' utilization curve (cross-checked against Jupiter's pool-info
+       API); short borrow comes from that API because short utilization includes JLP Loans.
+       Phoenix funding settles hourly, positive = longs pay. Spot prices and Phoenix venue
+       data via the <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko API</a>.
+       Rates change constantly — this is a snapshot, not financial advice.</p>
+  </footer>
+</div>
+
+<script type="module">
+import { comparePosition } from './src/math.js';
+import { fetchRatesClient } from './rates-client.js';
+
+const $ = (id) => document.getElementById(id);
+const state = { asset: 'SOL', side: 'long', venue: 'jupiter', fundingBasis: 'latest' };
+let data = null;
+
+const fmtUsd = (n, dp = 2) =>
+  (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US',
+    { minimumFractionDigits: dp, maximumFractionDigits: dp });
+const fmtSigned = (n) => (n > 0 ? '+' : '') + fmtUsd(n);
+const fmtPctHr = (fraction) => (fraction * 100).toFixed(6) + '%/hr';
+const venueName = (v) => (v === 'jupiter' ? 'Jupiter Perps' : 'Phoenix');
+
+function seg(id, key) {
+  $(id).addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    state[key] = btn.dataset.value;
+    for (const b of $(id).children) b.classList.toggle('active', b === btn);
+    render();
+  });
+}
+seg('side', 'side'); seg('venue', 'venue'); seg('fundingBasis', 'fundingBasis');
+$('asset').addEventListener('change', (e) => { state.asset = e.target.value; render(); });
+for (const id of ['size', 'horizon', 'impact'])
+  $(id).addEventListener('input', render);
+
+async function load() {
+  try {
+    // Server deploy: cached /api/rates (keeps CoinGecko key server-side).
+    // Static deploy (GitHub Pages): no API route, fetch sources directly.
+    const res = await fetch('./api/rates');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    data = await res.json();
+    if (!data.jupiter && !data.phoenix) throw new Error('empty rates payload');
+  } catch {
+    try {
+      data = await fetchRatesClient();
+    } catch (err) {
+      $('status').textContent = 'Could not reach the rates API: ' + err.message;
+      $('verdictWhy').innerHTML =
+        '<span class="err">Live data unavailable. Check your connection, then refresh.</span>';
+      return;
+    }
+  }
+  const t = new Date(data.fetchedAt).toLocaleTimeString();
+  $('status').innerHTML = data.stale
+    ? `Rates as of ${t} <span class="stale">(some sources stale — showing last good values)</span>`
+    : `Live rates fetched ${t} · refreshes every minute`;
+  const errs = Object.entries(data.errors || {});
+  if (errs.length) {
+    $('banner').style.display = 'block';
+    $('banner').textContent = 'Some data sources failed: ' +
+      errs.map(([k, v]) => `${k} (${v})`).join('; ') +
+      '. Affected panels show last good values or an error.';
+  }
+  render();
+}
+
+function sparkline(history) {
+  if (!history?.length) return '';
+  const vals = history.map((p) => p.fundingBpsPerHour);
+  const min = Math.min(...vals, 0), max = Math.max(...vals, 0);
+  const range = max - min || 1;
+  const pts = vals.map((v, i) =>
+    `${(i / (vals.length - 1)) * 100},${40 - ((v - min) / range) * 36}`).join(' ');
+  const zeroY = 40 - ((0 - min) / range) * 36;
+  return `<svg class="spark" viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true">
+    <line x1="0" y1="${zeroY}" x2="100" y2="${zeroY}" stroke="#232a3a"/>
+    <polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="1.2"/>
+  </svg><div class="hint">Phoenix funding, last 48 hours (bps/hr)</div>`;
+}
+
+function render() {
+  if (!data) return;
+  const { asset, side, venue, fundingBasis } = state;
+  const sizeUsd = Math.max(0, parseFloat($('size').value) || 0);
+  const horizonDays = Math.max(1, parseFloat($('horizon').value) || 30);
+  const impactAllowance = Math.max(0, parseFloat($('impact').value) || 0) / 10_000;
+
+  const spot = data.spot?.[asset];
+  $('sizeHint').textContent = spot && sizeUsd > 0
+    ? `≈ ${(sizeUsd / spot.priceUsd).toLocaleString('en-US', { maximumFractionDigits: 4 })} ${asset} at CoinGecko spot ${fmtUsd(spot.priceUsd)}`
+    : '';
+
+  renderContext(asset, spot);
+
+  const jup = data.jupiter?.[asset];
+  const phx = data.phoenix?.[asset];
+  renderRates(asset, side, jup, phx);
+
+  if (!jup || !phx) {
+    $('verdictWord').textContent = '—';
+    $('verdictWord').className = 'word';
+    $('verdictWhy').innerHTML =
+      '<span class="err">Missing ' + (!jup ? 'Jupiter borrow' : 'Phoenix funding') +
+      ' data, so no verdict right now. Refresh in a minute.</span>';
+    $('compareBody').innerHTML = '<p class="err">Comparison unavailable without both venues\' rates.</p>';
+    return;
+  }
+
+  const fundingBps = fundingBasis === 'avg24h' ? phx.avg24hBpsPerHour : phx.fundingBpsPerHour;
+  const r = comparePosition({
+    sizeUsd, side, currentVenue: venue,
+    jupiterHourlyBorrowRate: jup[side].hourlyRate,
+    phoenixFundingBpsPerHour: fundingBps,
+    impactAllowance, horizonDays,
+  });
+
+  const word = $('verdictWord');
+  word.textContent = r.verdict.toUpperCase();
+  word.className = 'word ' + r.verdict;
+  const other = venueName(r.otherVenue);
+  if (r.dailySaving <= 0) {
+    $('verdictWhy').innerHTML =
+      `${other} is not cheaper for this position right now — moving would cost ` +
+      `<strong>${fmtUsd(-r.dailySaving)}/day more</strong> in carry, before fees.`;
+  } else if (r.verdict === 'move') {
+    $('verdictWhy').innerHTML =
+      `Moving to <strong>${other}</strong> saves <strong>${fmtUsd(r.dailySaving)}/day</strong>. ` +
+      `The ${fmtUsd(r.migrationCost.total)} move pays for itself in ` +
+      `<strong>${r.breakevenDays.toFixed(1)} days</strong> — inside your ${horizonDays}-day hold, ` +
+      `net <strong>${fmtSigned(r.netSavingOverHorizon)}</strong>.`;
+  } else {
+    $('verdictWhy').innerHTML =
+      `${other} is cheaper by <strong>${fmtUsd(r.dailySaving)}/day</strong>, but the ` +
+      `${fmtUsd(r.migrationCost.total)} move needs <strong>${r.breakevenDays.toFixed(1)} days</strong> ` +
+      `to pay back — longer than your ${horizonDays}-day hold ` +
+      `(net <strong>${fmtSigned(r.netSavingOverHorizon)}</strong>).`;
+  }
+
+  $('compareTitle').textContent =
+    `${asset} ${side} · ${fmtUsd(sizeUsd, 0)} · currently on ${venueName(venue)}`;
+  const carryCell = (v) => {
+    const c = r.carryPerDay[v];
+    const label = c < 0 ? 'you receive' : 'you pay';
+    return `${fmtUsd(Math.abs(c))}<span class="sub">${label} · ${fmtUsd(Math.abs(c) * horizonDays)} over ${horizonDays}d</span>`;
+  };
+  $('compareBody').innerHTML = `
+    <table>
+      <tr><th></th><th>Jupiter Perps</th><th>Phoenix</th></tr>
+      <tr><td>Carry per day</td><td>${carryCell('jupiter')}</td><td>${carryCell('phoenix')}</td></tr>
+      <tr><td>Daily saving if you move</td>
+          <td colspan="2" class="${r.dailySaving > 0 ? 'pos' : 'neg'}">${fmtSigned(r.dailySaving)}/day</td></tr>
+      <tr><td>Close fee (${venueName(venue)})</td><td colspan="2">${fmtUsd(r.migrationCost.closeFee)}</td></tr>
+      <tr><td>Open fee (${other})</td><td colspan="2">${fmtUsd(r.migrationCost.openFee)}</td></tr>
+      <tr><td>Price-impact allowance</td><td colspan="2">${fmtUsd(r.migrationCost.impact)}</td></tr>
+      <tr><td><strong>Total migration cost</strong></td>
+          <td colspan="2"><strong>${fmtUsd(r.migrationCost.total)}</strong></td></tr>
+      <tr><td>Breakeven</td>
+          <td colspan="2">${Number.isFinite(r.breakevenDays) ? r.breakevenDays.toFixed(1) + ' days' : 'never (no daily saving)'}</td></tr>
+      <tr><td>Net over ${horizonDays} days if you move</td>
+          <td colspan="2" class="${r.netSavingOverHorizon > 0 ? 'pos' : 'neg'}">${fmtSigned(r.netSavingOverHorizon)}</td></tr>
+    </table>`;
+}
+
+function renderRates(asset, side, jup, phx) {
+  if (!jup && !phx) {
+    $('ratesBody').innerHTML = '<p class="err">Both venue rate sources failed. Refresh in a minute.</p>';
+    return;
+  }
+  let html = '';
+  if (jup) {
+    html += `
+      <div class="kv"><span>Jupiter borrow — long</span><span>${fmtPctHr(jup.long.hourlyRate)}</span></div>
+      <div class="kv"><span>Jupiter borrow — short</span><span>${fmtPctHr(jup.short.hourlyRate)}</span></div>
+      <div class="kv"><span>${asset} pool utilization (long)</span><span>${(jup.long.utilization * 100).toFixed(2)}%</span></div>
+      <div class="kv"><span>USDC pool utilization (short)</span><span>${(jup.short.utilization * 100).toFixed(2)}%</span></div>
+      <div class="hint">Both sides pay borrow on Jupiter. Long rate derived on-chain from the
+        custody utilization curve; short rate from Jupiter's pool-info API (includes JLP Loans).</div>`;
+  } else {
+    html += '<p class="err">Jupiter borrow unavailable right now.</p>';
+  }
+  if (phx) {
+    html += `
+      <div class="kv" style="margin-top:12px"><span>Phoenix funding — latest hour</span>
+        <span>${phx.fundingBpsPerHour.toFixed(4)} bps/hr</span></div>
+      <div class="kv"><span>Phoenix funding — 24h average</span>
+        <span>${phx.avg24hBpsPerHour.toFixed(4)} bps/hr</span></div>
+      <div class="hint">Positive funding = longs pay shorts. As a ${side}, you
+        ${side === 'long' ? (phx.fundingBpsPerHour >= 0 ? 'pay' : 'receive') :
+                             (phx.fundingBpsPerHour >= 0 ? 'receive' : 'pay')}
+        at the latest rate.</div>
+      ${sparkline(phx.history)}`;
+  } else {
+    html += '<p class="err">Phoenix funding unavailable right now.</p>';
+  }
+  $('ratesBody').innerHTML = html;
+}
+
+function renderContext(asset, spot) {
+  const venue = data.phoenixVenue;
+  if (!spot && !venue) {
+    $('contextBody').innerHTML =
+      '<p class="err">CoinGecko context unavailable (keyless rate limit is the usual cause). ' +
+      'The carry math above does not depend on it.</p>';
+    return;
+  }
+  let html = '';
+  if (spot) {
+    const chg = spot.change24hPct;
+    html += `
+      <div class="kv"><span>${asset} spot (CoinGecko)</span><span>${fmtUsd(spot.priceUsd)}</span></div>
+      <div class="kv"><span>24h change</span>
+        <span class="${chg >= 0 ? 'pos' : 'neg'}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</span></div>
+      <div class="kv"><span>24h volume</span><span>${fmtUsd(spot.volume24hUsd, 0)}</span></div>
+      <div class="hint">Spot anchors position sizing in token units and is the neutral
+        reference both venues' mark prices can be checked against.</div>`;
+  }
+  if (venue) {
+    html += `
+      <div class="kv" style="margin-top:12px"><span>Phoenix open interest (CoinGecko derivatives)</span>
+        <span>${venue.openInterestBtc.toLocaleString('en-US', { maximumFractionDigits: 1 })} BTC</span></div>
+      <div class="kv"><span>Phoenix 24h volume</span>
+        <span>${venue.tradeVolume24hBtc.toLocaleString('en-US', { maximumFractionDigits: 1 })} BTC</span></div>
+      <div class="kv"><span>Phoenix perp pairs</span><span>${venue.perpetualPairs}</span></div>
+      <div class="hint">Venue-health check before moving size there. Jupiter Perps is not
+        covered by CoinGecko derivatives data, so no equivalent panel exists for it.</div>`;
+  }
+  $('contextBody').innerHTML = html;
+}
+
+load();
+setInterval(load, 60_000);
+</script>
+</body>
+</html>

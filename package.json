@@ -1,0 +1,16 @@
+{
+  "description": "Solana perp carry + position migrator: Jupiter Perps borrow vs Phoenix funding, in the same units ($/day), with migration cost and breakeven.",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "perp-carry-migrator",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "build:pages": "node scripts/build-pages.js",
+    "cli": "node src/index.js",
+    "test": "node --test"
+  },
+  "type": "module",
+  "version": "0.2.0"
+}
