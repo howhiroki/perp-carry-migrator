@@ -250,7 +250,7 @@ function render() {
   if (!data) return;
   const { asset, side, venue, fundingBasis } = state;
   const sizeUsd = Math.max(0, parseFloat($('size').value.replace(/,/g, '')) || 0);
-  const horizonDays = Math.max(1, parseFloat($('horizon').value.replace(/,/g, '')) || 30);
+  const horizonDays = parseFloat($('horizon').value.replace(/,/g, '')) || 0;
   const impactAllowance = Math.max(0, parseFloat($('impact').value.replace(/,/g, '')) || 0) / 10_000;
 
   const spot = data.spot?.[asset];
@@ -274,6 +274,13 @@ function render() {
     return;
   }
 
+  if (!(sizeUsd > 0) || !(horizonDays >= 1)) {
+    $('verdictWord').textContent = '—';
+    $('verdictWord').className = 'word';
+    $('verdictWhy').innerHTML = '<span class="err">Enter a position size above $0 and a hold of at least 1 day.</span>';
+    $('compareBody').innerHTML = '<p class="hint">Comparison appears once size and hold are valid.</p>';
+    return;
+  }
   const fundingBps = fundingBasis === 'avg24h' ? phx.avg24hBpsPerHour : phx.fundingBpsPerHour;
   const r = comparePosition({
     sizeUsd, side, currentVenue: venue,
@@ -294,12 +301,12 @@ function render() {
     $('verdictWhy').innerHTML =
       `Moving to <strong>${other}</strong> saves <strong>${fmtUsd(r.dailySaving)}/day</strong>. ` +
       `The ${fmtUsd(r.migrationCost.total)} move pays for itself in ` +
-      `<strong>${r.breakevenDays.toFixed(1)} days</strong> — inside your ${horizonDays}-day hold, ` +
+      `<strong>${r.breakevenDays.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1})} days</strong> — inside your ${horizonDays}-day hold, ` +
       `net <strong>${fmtSigned(r.netSavingOverHorizon)}</strong>.`;
   } else {
     $('verdictWhy').innerHTML =
       `${other} is cheaper by <strong>${fmtUsd(r.dailySaving)}/day</strong>, but the ` +
-      `${fmtUsd(r.migrationCost.total)} move needs <strong>${r.breakevenDays.toFixed(1)} days</strong> ` +
+      `${fmtUsd(r.migrationCost.total)} move needs <strong>${r.breakevenDays.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1})} days</strong> ` +
       `to pay back — longer than your ${horizonDays}-day hold ` +
       `(net <strong>${fmtSigned(r.netSavingOverHorizon)}</strong>).`;
   }
@@ -332,8 +339,8 @@ function render() {
       <tr><td><strong>Total migration cost</strong></td>
           <td colspan="2"><strong>${fmtUsd(r.migrationCost.total)}</strong></td></tr>
       <tr><td>Breakeven</td>
-          <td colspan="2">${Number.isFinite(r.breakevenDays) ? r.breakevenDays.toFixed(1) + ' days' : 'never (no daily saving)'}</td></tr>
-      <tr><td>Net over ${horizonDays} days if you move</td>
+          <td colspan="2">${Number.isFinite(r.breakevenDays) ? r.breakevenDays.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}) + ' days' : 'never (no daily saving)'}</td></tr>
+      <tr><td>Net over ${horizonDays} day${horizonDays===1?'':'s'} if you move</td>
           <td colspan="2" class="${r.netSavingOverHorizon > 0 ? 'pos' : 'neg'}">${fmtSigned(r.netSavingOverHorizon)}</td></tr>
     </table>`;
 }
