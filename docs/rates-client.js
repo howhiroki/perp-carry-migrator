@@ -173,6 +173,22 @@ async function fetchPhoenixVenueContext() {
   };
 }
 
+// Sources occasionally 429/timeout on first hit (keyless CoinGecko
+// especially); a quick retry clears most transient failures so the
+// warning banner only shows for real outages.
+async function withRetry(fn, tries = 3) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < tries - 1) await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 /** Same payload shape as GET /api/rates. */
 export async function fetchRatesClient() {
   const sources = {
@@ -182,7 +198,7 @@ export async function fetchRatesClient() {
     phoenixVenue: fetchPhoenixVenueContext,
   };
   const settled = await Promise.allSettled(
-    Object.entries(sources).map(async ([name, fn]) => [name, await fn()]),
+    Object.entries(sources).map(async ([name, fn]) => [name, await withRetry(fn)]),
   );
   const payload = { fetchedAt: new Date().toISOString(), stale: false, errors: {} };
   settled.forEach((result, i) => {
