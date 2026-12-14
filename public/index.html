@@ -304,6 +304,15 @@ function render() {
       `(net <strong>${fmtSigned(r.netSavingOverHorizon)}</strong>).`;
   }
 
+  // Cheapest carry overall, regardless of where the position sits now —
+  // answers "where should I be?" even when both directions say STAY.
+  const cheapest = r.carryPerDay.jupiter <= r.carryPerDay.phoenix ? 'jupiter' : 'phoenix';
+  const gap = Math.abs(r.carryPerDay.jupiter - r.carryPerDay.phoenix);
+  $('verdictWhy').innerHTML +=
+    `<div class="hint" style="margin-top:8px">Cheapest carry right now: ` +
+    `<strong>${venueName(cheapest)}</strong> (${fmtUsd(gap)}/day less` +
+    `${cheapest === venue ? ' — you are already there' : '; best venue if opening fresh'}).</div>`;
+
   $('compareTitle').textContent =
     `${asset} ${side} · ${fmtUsd(sizeUsd, 0)} · currently on ${venueName(venue)}`;
   const carryCell = (v) => {
