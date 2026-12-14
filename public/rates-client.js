@@ -6,7 +6,12 @@
 
 import { ASSETS, USDC_CUSTODY, HOURS_PER_YEAR } from './src/config.js';
 
-const RPC_URL = 'https://api.mainnet-beta.solana.com';
+// api.mainnet-beta.solana.com started returning 403 to browser origins
+// (2026-12-14); publicnode works with CORS. Try in order.
+const RPC_URLS = [
+  'https://solana-rpc.publicnode.com',
+  'https://api.mainnet-beta.solana.com',
+];
 
 // Custody offsets — same decode as src/jupiter.js (Anchor IDL, 2026-12-12).
 const OFFSETS = {
@@ -49,18 +54,28 @@ async function fetchJupiterRates() {
     ...Object.values(ASSETS).map((a) => [a.symbol, a.custody]),
     ['USDC', USDC_CUSTODY],
   ];
-  const res = await fetch(RPC_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'getMultipleAccounts',
-      params: [entries.map(([, addr]) => addr), { encoding: 'base64' }],
-    }),
-  });
-  if (!res.ok) throw new Error(`Solana RPC HTTP ${res.status}`);
-  const json = await res.json();
+  let json = null;
+  let lastErr = null;
+  for (const rpcUrl of RPC_URLS) {
+    try {
+      const res = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'getMultipleAccounts',
+          params: [entries.map(([, addr]) => addr), { encoding: 'base64' }],
+        }),
+      });
+      if (!res.ok) throw new Error(`Solana RPC HTTP ${res.status}`);
+      json = await res.json();
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!json) throw lastErr || new Error('Solana RPC unavailable');
   if (json.error) throw new Error(`Solana RPC: ${json.error.message}`);
   const custodies = {};
   entries.forEach(([symbol], i) => {
