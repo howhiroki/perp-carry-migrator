@@ -33,7 +33,7 @@
     color: var(--muted); margin: 0 0 16px; }
   label { display: block; font-size: 0.85rem; color: var(--muted); margin: 14px 0 6px; }
   label:first-of-type { margin-top: 0; }
-  select, input[type="number"] {
+  select, input[type="number"], input[type="text"] {
     width: 100%; background: var(--panel2); color: var(--text);
     border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: 1rem;
   }
@@ -107,10 +107,10 @@
       </div>
 
       <label for="horizon">How long will you hold it? (days)</label>
-      <input type="number" id="horizon" value="30" min="1" step="1">
+      <input type="text" id="horizon" value="30" inputmode="decimal" autocomplete="off">
 
       <label for="impact">Price-impact allowance (bps of size)</label>
-      <input type="number" id="impact" value="2" min="0" step="0.5">
+      <input type="text" id="impact" value="2" inputmode="decimal" autocomplete="off">
       <div class="hint">Slippage estimate for closing + reopening, shown separately from fees.</div>
 
       <label>Phoenix funding basis</label>
@@ -181,10 +181,9 @@ function seg(id, key) {
 }
 seg('side', 'side'); seg('venue', 'venue'); seg('fundingBasis', 'fundingBasis');
 $('asset').addEventListener('change', (e) => { state.asset = e.target.value; render(); });
-for (const id of ['horizon', 'impact'])
-  $(id).addEventListener('input', render);
-// Position size: live comma formatting so zeros are easy to count.
-$('size').addEventListener('input', (e) => {
+// Live comma formatting on numeric inputs so zeros are easy to count.
+for (const id of ['size', 'horizon', 'impact'])
+$(id).addEventListener('input', (e) => {
   const el = e.target;
   const digitsBefore = el.value.slice(0, el.selectionStart).replace(/[^\d.]/g, '').length;
   const raw = el.value.replace(/,/g, '');
@@ -251,8 +250,8 @@ function render() {
   if (!data) return;
   const { asset, side, venue, fundingBasis } = state;
   const sizeUsd = Math.max(0, parseFloat($('size').value.replace(/,/g, '')) || 0);
-  const horizonDays = Math.max(1, parseFloat($('horizon').value) || 30);
-  const impactAllowance = Math.max(0, parseFloat($('impact').value) || 0) / 10_000;
+  const horizonDays = Math.max(1, parseFloat($('horizon').value.replace(/,/g, '')) || 30);
+  const impactAllowance = Math.max(0, parseFloat($('impact').value.replace(/,/g, '')) || 0) / 10_000;
 
   const spot = data.spot?.[asset];
   $('sizeHint').textContent = spot && sizeUsd > 0
