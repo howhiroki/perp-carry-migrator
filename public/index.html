@@ -227,7 +227,9 @@ async function load() {
     $('banner').style.display = 'block';
     $('banner').textContent = 'Some data sources failed: ' +
       errs.map(([k, v]) => `${k} (${v})`).join('; ') +
-      '. Affected panels show last good values or an error.';
+      '. Affected panels show last good values or an error. Refresh the page to retry now.';
+  } else {
+    $('banner').style.display = 'none';
   }
   render();
 }
